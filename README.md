@@ -6,6 +6,7 @@ A FastAPI project that serves several generative AI / deep learning models:
 - CNN image classifier trained on CIFAR-10 (Assignment 2)
 - GAN hand-written digit generator trained on MNIST (Assignment 3)
 - Diffusion model and Energy-Based Model image generators trained on CIFAR-10 (Assignment 4)
+- GPT-2 fine-tuned for question answering (Module 9 activity), post-trained with RL to answer in a fixed format (Assignment 5)
 
 ## Setup
 ```bash
@@ -47,6 +48,10 @@ Interactive docs: http://127.0.0.1:8000/docs
   curl -X POST -H "Content-Type: application/json" -d '{"num_images": 16, "steps": 256}' \
        http://127.0.0.1:8000/generate_ebm -o ebm.png
 ```
+
+- `POST /generate_with_llm` — JSON body `{"start_word": "How can I improve my sleep?", "length": 60}`.
+  `start_word` is the question, `length` the max number of new tokens. Answers with the fine-tuned GPT-2
+  (`models/gpt2_qa`, created by `train_llm.py`).
 
 ## CNN Classifier (Assignment 2)
 
@@ -179,3 +184,70 @@ train_diffusion.py # diffusion model training script
 train_ebm.py       # energy model training script
 samples/           # example outputs of the diffusion model and the EBM
 ```
+
+## Fine-tuned GPT-2 (Module 9 Activity)
+
+`train_llm.py` fine-tunes `openai-community/gpt2` on 6,000 single-turn question–answer pairs from
+[Nectar](https://huggingface.co/datasets/berkeley-nest/Nectar) (prompt + the rank-1 answer, in the
+`Human: … Assistant:` format), 1 epoch, AdamW (lr = 5e-5), sequence length 256.
+Test loss: 2.71 → 2.17. The model (~500 MB) is not committed; recreate it with:
+```bash
+uv run python train_llm.py      # → models/gpt2_qa/
+```
+
+## RL Post-Training (Assignment 5)
+
+**Goal:** every answer should start with *"That is a great question"* and end with
+*"let me know if you have any other questions"*.
+
+`train_rl.py` starts from the Module 9 model (`models/gpt2_qa`) and adapts the policy-gradient
+(REINFORCE) algorithm from the Module 11 notebook:
+
+| Module 11 toy example | This assignment |
+|---|---|
+| state = last 3 words (one-hot) | question prompt + tokens generated so far |
+| action = next word (1,000-word vocab) | next GPT-2 token (50,257-token vocab) |
+| reward = word-chain rule + last word ends in "m" | does the answer start / end with the target phrases |
+| policy = `SimpleNet` | fine-tuned GPT-2 |
+
+**Reward** (given once, at the end of the episode): `2 × (fraction of the target opening matched word-by-word
+from the first word) + 2 × (fraction of the target closing matched from the last word)`, `+1` for each exact
+match, `−1` if the answer is too short to contain real content. Maximum = 6.
+
+**Changes to the Module 11 algorithm**
+- *Baseline / advantage:* 4 answers are sampled per question; each answer's return minus the group mean
+  (normalized) weights its log-probabilities. Plain `R(τ)` weighting was too noisy for a 124M-parameter model.
+- *KL penalty* (β = 0.05) against a frozen copy of the starting policy, plus a small learning rate (1e-5),
+  to prevent collapse.
+- Loss averages log-probabilities over all generated tokens (the notebook passes only the last step's `logp`).
+
+**Why a short format warm-up first.** In pure RL the Module 9 model never produced the target phrases
+(and almost never finished an answer on its own), so every episode got the same reward and there was no
+learning signal. A first attempt with a character-similarity reward also showed reward hacking: the
+policy collapsed to one fixed sentence, *"it is a great way to enjoy life…"*. Following the SFT → RL
+pipeline from Module 11, `train_rl.py` therefore first does a deliberately weak warm-up: 20 SFT steps on
+64 of the model's own answers (first two sentences) wrapped in the target phrases, which makes the format
+appear only occasionally. RL then does the rest.
+
+**Results** (6 held-out questions not used in training, 4 samples each):
+
+| Model | Format accuracy | Avg. reward (max 6) |
+|---|---|---|
+| Module 9 SFT model | 0% | −0.38 |
+| + format warm-up (20 SFT steps) | 8% | 1.83 |
+| + RL post-training (150 updates) | **100%** | **6.00** |
+
+![RL reward curve](samples/rl_reward_curve.png)
+
+Example after RL:
+> **Q:** How can I eat more vegetables?
+> **A:** That is a great question! 1. Start with a small amount of vegetables like carrots, squash, and
+> green beans. Let me know if you have any other questions.
+
+As with the Module 9 model, content quality is limited by GPT-2's size; RL changes the answer format,
+not the model's knowledge.
+
+```bash
+uv run python train_rl.py       # → models/gpt2_qa_rl/ and samples/rl_reward_curve.png
+```
+

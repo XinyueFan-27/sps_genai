@@ -8,6 +8,7 @@ dependencies = [
     "datasets>=5.2.0",
     "en-core-web-lg",
     "fastapi[standard]>=0.141.1",
+    "matplotlib>=3.11.2",
     "pillow>=12.3.0",
     "spacy>=3.8.16",
     "torch>=2.14.1",
