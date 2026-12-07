@@ -7,6 +7,7 @@ from app.classifier import predict_image
 from app.gan_model import generate_digits_png
 from app.diffusion_model import generate_diffusion_png
 from app.energy_model import generate_ebm_png
+from app.llm_model import generate_with_llm as llm_generate
 
 app = FastAPI()
 
@@ -94,3 +95,13 @@ def generate_ebm(request: EBMRequest):
     except FileNotFoundError as e:
         raise HTTPException(status_code=503, detail=str(e))
     return Response(content=png_bytes, media_type="image/png")
+
+
+@app.post("/generate_with_llm")
+def generate_with_llm(request: TextGenerationRequest):
+    # start_word 在这里当作问题（question），length 是最多生成的 token 数
+    try:
+        generated_text = llm_generate(request.start_word, request.length)
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=503, detail=str(e))
+    return {"generated_text": generated_text}

@@ -5,12 +5,14 @@ description = "Add your description here"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
+    "datasets>=5.2.0",
     "en-core-web-lg",
     "fastapi[standard]>=0.141.1",
     "pillow>=12.3.0",
     "spacy>=3.8.16",
     "torch>=2.14.1",
     "torchvision>=0.29.1",
+    "transformers>=5.27.0",
 ]
 
 [tool.uv.sources]

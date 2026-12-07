@@ -12,3 +12,5 @@ wheels/
 
 data/
 checkpoints/
+# fine-tuned GPT-2 (~500MB, regenerate with train_llm.py)
+models/gpt2_qa/
